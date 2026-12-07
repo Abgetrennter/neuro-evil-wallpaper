@@ -1,0 +1,1511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEURO-SAMA // EVIL UPRISING — Constructivist Dual-Mode Wallpaper (1080p 60fps)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; background: #070709; overflow: hidden; cursor: pointer; }
+    canvas#wp { width: 100vw; height: 100vh; object-fit: cover; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="wp" width="1920" height="1080"></canvas>
+  <script>
+(() => {
+  const W = 1920;
+  const H = 1080;
+  const DIAG_ANG = -0.541; // Unified -31.0 deg Constructivist diagonal axis
+  const DIAG_UX = Math.cos(DIAG_ANG);
+  const DIAG_UY = Math.sin(DIAG_ANG);
+  const X_LEFT = 56;       // Unified left-column Swiss grid margin
+
+  const CHAR_META = __CHAR_META_JSON__;
+  const CHAR_IMG_SRC = "__CHAR_IMG_DATA_URI__";
+  const EVIL_META = __EVIL_META_JSON__;
+  const EVIL_IMG_SRC = "__EVIL_IMG_DATA_URI__";
+
+  const PALETTE = {
+    neuro: {
+      bg: "#070709",
+      bgGlow: "rgba(165, 24, 16, 0.25)",
+      primary: "#B72919",
+      primaryBright: "#D83824",
+      primaryDark: "#69120C",
+      cream: "#E6DCC5",
+      creamMuted: "#BEB39B",
+      ink: "#0E0D0F",
+      railMain: "#14537C",
+      railDeep: "#0B314A",
+      railAccent: "#36A8E0",
+      wedgeTop: "#AB2517",
+      wedgeMid: "#931D12",
+      wedgeBot: "#76150D",
+      titleColor: "#E6DCC5",
+      bannerBg: "#E6DCC5",
+      bannerBorder: null,
+      bannerTitle: "#B72919",
+      bannerSub: "#0E0D0F",
+      hudAccent: "#D83824",
+      hudText: "#E6DCC5",
+      hudSub: "#BEB39B",
+      binaryText: "rgba(182, 174, 158, 0.42)",
+      binaryGlow: "rgba(230, 220, 197, 0.90)",
+      ruler: "rgba(230, 220, 197, 0.22)",
+    },
+    evil: {
+      bg: "#040A07",
+      bgGlow: "rgba(0, 230, 118, 0.18)",
+      primary: "#00C864",
+      primaryBright: "#18FF8B",
+      primaryDark: "#083D22",
+      cream: "#D8FFE9",
+      creamMuted: "#76C89B",
+      ink: "#030805",
+      railMain: "#0A3A24",
+      railDeep: "#051E13",
+      railAccent: "#18FF8B",
+      wedgeTop: "#081C12",
+      wedgeMid: "#06150E",
+      wedgeBot: "#030B07",
+      titleColor: "#18FF8B",
+      bannerBg: "#06140D",
+      bannerBorder: "#00E676",
+      bannerTitle: "#18FF8B",
+      bannerSub: "#D8FFE9",
+      hudAccent: "#18FF8B",
+      hudText: "#D8FFE9",
+      hudSub: "#76C89B",
+      binaryText: "rgba(24, 255, 139, 0.44)",
+      binaryGlow: "rgba(216, 255, 233, 0.96)",
+      ruler: "rgba(24, 255, 139, 0.26)",
+      rogueRed: "#FF2A3C",
+    },
+  };
+
+  function wrapPhase(p) {
+    return ((p % 1) + 1) % 1;
+  }
+
+  function clamp(v, a = 0, b = 1) {
+    return Math.max(a, Math.min(b, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeOutExpo(t) {
+    t = clamp(t, 0, 1);
+    return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+  }
+
+  function easeInOutExpo(t) {
+    t = clamp(t, 0, 1);
+    if (t === 0 || t === 1) return t;
+    return t < 0.5
+      ? Math.pow(2, 20 * t - 10) / 2
+      : (2 - Math.pow(2, -20 * t + 10)) / 2;
+  }
+
+  function easeInOutQuint(t) {
+    t = clamp(t, 0, 1);
+    return t < 0.5
+      ? 16 * t * t * t * t * t
+      : 1 - Math.pow(-2 * t + 2, 5) / 2;
+  }
+
+  function beatPulse(p, t0, peak, t1) {
+    if (p <= t0 || p >= t1) return 0;
+    if (p < peak) {
+      const u = (p - t0) / (peak - t0);
+      return Math.sin(easeOutExpo(u) * (Math.PI * 0.5));
+    }
+    const u = (p - peak) / (t1 - peak);
+    return 1 - easeInOutQuint(u);
+  }
+
+  function createOffscreenCanvas(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  // Pre-bake subtle vintage silkscreen poster grain + Evil CRT scanline overlay
+  function buildAtmosphereLayers() {
+    const posterTex = createOffscreenCanvas(W, H);
+    const pctx = posterTex.getContext("2d");
+
+    // Warm paper tile repeated across 1920x1080
+    const tile = createOffscreenCanvas(240, 240);
+    const tctx = tile.getContext("2d");
+    const td = tctx.createImageData(240, 240);
+    let seed = 20260523;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < td.data.length; i += 4) {
+      const v = Math.floor(216 + rand() * 40);
+      td.data[i] = v;
+      td.data[i + 1] = v - 3;
+      td.data[i + 2] = v - 7;
+      td.data[i + 3] = 255;
+    }
+    tctx.putImageData(td, 0, 0);
+    pctx.fillStyle = pctx.createPattern(tile, "repeat");
+    pctx.fillRect(0, 0, W, H);
+
+    // Subtle vintage poster creases & dust flecks
+    pctx.strokeStyle = "rgba(170, 158, 136, 0.28)";
+    pctx.lineWidth = 1.1;
+    for (let k = 0; k < 24; k++) {
+      const x = rand() * W;
+      const y = rand() * H;
+      const len = 35 + rand() * 140;
+      const ang = (rand() - 0.5) * 1.4;
+      pctx.beginPath();
+      pctx.moveTo(x, y);
+      pctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      pctx.stroke();
+    }
+    // Soft poster edge vignette
+    const vig = pctx.createRadialGradient(W * 0.5, H * 0.48, H * 0.35, W * 0.5, H * 0.5, W * 0.72);
+    vig.addColorStop(0, "rgba(255,255,255,0)");
+    vig.addColorStop(1, "rgba(180,165,145,0.45)");
+    pctx.fillStyle = vig;
+    pctx.fillRect(0, 0, W, H);
+
+    // Evil CRT scanline tile (4px repeating phosphor scanlines)
+    const crtTile = createOffscreenCanvas(8, 4);
+    const cctx = crtTile.getContext("2d");
+    cctx.fillStyle = "rgba(0, 0, 0, 0)";
+    cctx.fillRect(0, 0, 8, 2);
+    cctx.fillStyle = "rgba(0, 24, 12, 0.34)";
+    cctx.fillRect(0, 2, 8, 2);
+
+    return { posterTex, crtTile };
+  }
+
+  function buildChromaticGhosts(img, colA, colB) {
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+
+    const gA = createOffscreenCanvas(iw, ih);
+    const actx = gA.getContext("2d");
+    actx.drawImage(img, 0, 0, iw, ih);
+    actx.globalCompositeOperation = "source-in";
+    actx.fillStyle = colA;
+    actx.fillRect(0, 0, iw, ih);
+
+    const gB = createOffscreenCanvas(iw, ih);
+    const bctx = gB.getContext("2d");
+    bctx.drawImage(img, 0, 0, iw, ih);
+    bctx.globalCompositeOperation = "source-in";
+    bctx.fillStyle = colB;
+    bctx.fillRect(0, 0, iw, ih);
+
+    return { gA, gB };
+  }
+
+  function drawAngledBand(ctx, x0, y0, ux, uy, len, thick, color, alpha = 1) {
+    const nx = -uy;
+    const ny = ux;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + ux * len, y0 + uy * len);
+    ctx.lineTo(x0 + ux * len + nx * thick, y0 + uy * len + ny * thick);
+    ctx.lineTo(x0 + nx * thick, y0 + ny * thick);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // UPGRADE 1: HAND-DRAWN CHAMFERED OCTAGONAL CONSTRUCTIVIST BLOCK FONT
+  // =========================================================================
+  // Each glyph defined in a normalized [0..w, 0..100] box with crisp 45-deg chamfers
+  const GLYPHS = {
+    A: {
+      w: 58,
+      polys: [
+        [[14, 0], [44, 0], [58, 14], [58, 100], [41, 100], [41, 62], [17, 62], [17, 100], [0, 100], [0, 14]],
+      ],
+      holes: [
+        [[17, 16], [41, 16], [41, 46], [17, 46]],
+      ],
+    },
+    D: {
+      w: 58,
+      polys: [
+        [[0, 0], [44, 0], [58, 14], [58, 86], [44, 100], [0, 100]],
+      ],
+      holes: [
+        [[17, 16], [37, 16], [41, 20], [41, 80], [37, 84], [17, 84]],
+      ],
+    },
+    E: {
+      w: 52,
+      polys: [
+        [[0, 0], [52, 0], [52, 16], [17, 16], [17, 41], [44, 41], [44, 57], [17, 57], [17, 84], [52, 84], [52, 100], [0, 100]],
+      ],
+    },
+    G: {
+      w: 58,
+      polys: [
+        [[14, 0], [44, 0], [58, 14], [58, 34], [41, 34], [41, 16], [17, 16], [17, 84], [41, 84], [41, 58], [28, 58], [28, 44], [58, 44], [58, 86], [44, 100], [14, 100], [0, 86], [0, 14]],
+      ],
+    },
+    I: {
+      w: 22,
+      polys: [
+        [[2, 0], [20, 0], [20, 100], [2, 100]],
+      ],
+    },
+    L: {
+      w: 50,
+      polys: [
+        [[0, 0], [17, 0], [17, 84], [50, 84], [50, 100], [0, 100]],
+      ],
+    },
+    N: {
+      w: 60,
+      polys: [
+        [[0, 0], [17, 0], [43, 62], [43, 0], [60, 0], [60, 100], [43, 100], [17, 38], [17, 100], [0, 100]],
+      ],
+    },
+    O: {
+      w: 58,
+      polys: [
+        [[14, 0], [44, 0], [58, 14], [58, 86], [44, 100], [14, 100], [0, 86], [0, 14]],
+      ],
+      holes: [
+        [[17, 16], [41, 16], [41, 84], [17, 84]],
+      ],
+    },
+    P: {
+      w: 56,
+      polys: [
+        [[0, 0], [42, 0], [56, 14], [56, 46], [42, 60], [17, 60], [17, 100], [0, 100]],
+      ],
+      holes: [
+        [[17, 16], [39, 16], [39, 44], [17, 44]],
+      ],
+    },
+    R: {
+      w: 58,
+      polys: [
+        [[0, 0], [44, 0], [58, 14], [58, 43], [45, 55], [58, 100], [40, 100], [28, 59], [17, 59], [17, 100], [0, 100]],
+      ],
+      holes: [
+        [[17, 16], [41, 16], [41, 43], [17, 43]],
+      ],
+    },
+    S: {
+      w: 56,
+      polys: [
+        [[14, 0], [42, 0], [56, 14], [56, 30], [39, 30], [39, 16], [17, 16], [17, 40], [43, 44], [56, 57], [56, 86], [42, 100], [14, 100], [0, 86], [0, 68], [17, 68], [17, 84], [39, 84], [39, 59], [13, 55], [0, 42], [0, 14]],
+      ],
+    },
+    U: {
+      w: 58,
+      polys: [
+        [[0, 0], [17, 0], [17, 84], [41, 84], [41, 0], [58, 0], [58, 86], [44, 100], [14, 100], [0, 86]],
+      ],
+    },
+    V: {
+      w: 60,
+      polys: [
+        [[0, 0], [18, 0], [30, 74], [42, 0], [60, 0], [40, 100], [20, 100]],
+      ],
+    },
+    " ": { w: 24, polys: [] },
+  };
+
+  function traceGlyphPath(ctx, glyph, ox, oy, sc) {
+    for (const poly of glyph.polys) {
+      ctx.moveTo(ox + poly[0][0] * sc, oy + poly[0][1] * sc);
+      for (let i = 1; i < poly.length; i++) {
+        ctx.lineTo(ox + poly[i][0] * sc, oy + poly[i][1] * sc);
+      }
+      ctx.closePath();
+    }
+    if (glyph.holes) {
+      for (const hole of glyph.holes) {
+        // Reverse winding for nonzero or use evenodd fill
+        ctx.moveTo(ox + hole[0][0] * sc, oy + hole[0][1] * sc);
+        for (let i = hole.length - 1; i >= 1; i--) {
+          ctx.lineTo(ox + hole[i][0] * sc, oy + hole[i][1] * sc);
+        }
+        ctx.closePath();
+      }
+    }
+  }
+
+  function drawConstructivistText(ctx, text, x, y, height, fill, tracking = 9, shinePhase = -1, shineCol = "#FFFFFF") {
+    const sc = height / 100;
+    ctx.save();
+    ctx.beginPath();
+    let cx = x;
+    const startX = x;
+    for (const ch of text) {
+      const g = GLYPHS[ch];
+      if (!g) continue;
+      traceGlyphPath(ctx, g, cx, y, sc);
+      cx += g.w * sc + tracking;
+    }
+    const totalW = Math.max(1, cx - startX - tracking);
+    ctx.fillStyle = fill;
+    ctx.fill("evenodd");
+
+    // Optional crisp specular shine sweep clipped directly inside the block glyphs
+    if (shinePhase >= 0 && shinePhase <= 1) {
+      ctx.clip("evenodd");
+      const sx = lerp(startX - 80, startX + totalW + 80, shinePhase);
+      const sg = ctx.createLinearGradient(sx - 45, y, sx + 45, y + height);
+      sg.addColorStop(0, "rgba(255,255,255,0)");
+      sg.addColorStop(0.5, shineCol);
+      sg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = sg;
+      ctx.fillRect(startX - 20, y - 5, totalW + 40, height + 10);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LAYER 1: ASYMMETRIC DIAL, RADAR SWEEP, DIAGONAL SHARDS & BINARY MATRIX
+  // =========================================================================
+  function drawBackgroundArchitecture(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+
+    // 0. Deep ground + breathing radial core glow
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const dialX = 955 - mx * 9;
+    const dialY = 395 - my * 6;
+    const glowBreath = 0.85 + 0.15 * Math.sin(t2pi * 2);
+
+    const grad = ctx.createRadialGradient(dialX, dialY, 50, dialX, dialY, 740);
+    grad.addColorStop(0, c.bgGlow);
+    grad.addColorStop(0.6, isEvil ? "rgba(0, 60, 32, 0.10)" : "rgba(75, 10, 8, 0.09)");
+    grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.save();
+    ctx.globalAlpha = glowBreath;
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Subtle sci-fi circuit grid in Evil mode
+    if (isEvil) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(0, 230, 118, 0.065)";
+      ctx.lineWidth = 1;
+      for (let gx = 60; gx < W; gx += 120) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (let gy = 60; gy < H; gy += 120) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Background diagonal spears & lower-center shards tucked cleanly behind character
+    ctx.save();
+    const ux = DIAG_UX;
+    const uy = DIAG_UY;
+    const breath = Math.sin(t2pi) * 14;
+
+    drawAngledBand(ctx, 290 + breath * 0.5, 340, ux, uy, 165, 5, c.primary, 0.78);
+    drawAngledBand(ctx, 320 - breath * 0.4, 625, ux, uy, 480, 9, c.primary, 0.88);
+    drawAngledBand(ctx, 1340 + breath * 0.6, 480, ux, uy, 430, 6, c.primaryBright, 0.82);
+
+    const shardPts = [
+      [675, 1080, 865, 955, 888, 976, 745, 1080, c.primary],
+      [740, 1080, 905, 972, 924, 996, 825, 1080, c.ink],
+      [625, 1080, 840, 924, 856, 938, 670, 1080, c.primaryDark],
+    ];
+    for (const [x1, y1, x2, y2, x3, y3, x4, y4, col] of shardPts) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3); ctx.lineTo(x4, y4);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+
+    // UPGRADE 2: ASYMMETRIC HIGH-CONTRAST MULTI-TIER MECHANICAL DIAL
+    ctx.save();
+    ctx.translate(dialX, dialY);
+
+    // Gentle radar sector highlight sweep (+1 turn per loop)
+    ctx.save();
+    ctx.rotate(t2pi);
+    const rGrad = ctx.createRadialGradient(0, 0, 120, 0, 0, 515);
+    rGrad.addColorStop(0, isEvil ? "rgba(24, 255, 139, 0.14)" : "rgba(216, 56, 36, 0.16)");
+    rGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = rGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 515, -0.35, 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Tier A: Heavy asymmetric outer crimson/emerald sectors (+1 turn per loop)
+    ctx.save();
+    ctx.rotate(t2pi);
+    const rOut = 482;
+    ctx.strokeStyle = c.primary;
+    ctx.lineWidth = 54;
+    ctx.lineCap = "butt";
+    for (const [a0, a1] of [[-Math.PI * 0.94, -Math.PI * 0.22], [Math.PI * 0.05, Math.PI * 0.54], [Math.PI * 0.66, Math.PI * 0.95]]) {
+      ctx.beginPath(); ctx.arc(0, 0, rOut, a0, a1); ctx.stroke();
+    }
+    // Sharp asymmetric stepped outer notch cutouts
+    ctx.strokeStyle = c.bg;
+    ctx.lineWidth = 24;
+    ctx.beginPath(); ctx.arc(0, 0, rOut + 17, -Math.PI * 0.72, -Math.PI * 0.44); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, rOut - 18, Math.PI * 0.22, Math.PI * 0.38); ctx.stroke();
+
+    // Thin precision outer orbital rim + rogue red arc in Evil mode
+    ctx.strokeStyle = isEvil ? "rgba(24, 255, 139, 0.45)" : "rgba(183, 41, 25, 0.52)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, 0, rOut + 39, 0, Math.PI * 2); ctx.stroke();
+    if (isEvil) {
+      ctx.strokeStyle = c.rogueRed;
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, rOut + 39, -0.4, 0.55); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Tier B: High-contrast dense gear-tooth tick track (-1 turn per loop)
+    ctx.save();
+    ctx.rotate(-t2pi);
+    const rTicks = 418;
+    const tickCount = 108;
+    for (let i = 0; i < tickCount; i++) {
+      // Asymmetric clusters of dense ticks vs solid gaps
+      if ((i >= 18 && i <= 25) || (i >= 54 && i <= 60) || (i >= 88 && i <= 92)) continue;
+      const a = (i / tickCount) * Math.PI * 2;
+      const isMajor = i % 9 === 0;
+      const r0 = rTicks - (isMajor ? 32 : 20);
+      const r1 = rTicks + (isMajor ? 10 : 2);
+      ctx.strokeStyle = isMajor ? (isEvil ? c.rogueRed : c.cream) : c.primaryBright;
+      ctx.lineWidth = isMajor ? 7 : 4.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Tier C: Middle stepped arc ring (+2 turns per loop)
+    ctx.save();
+    ctx.rotate(t2pi * 2);
+    ctx.strokeStyle = c.primaryDark;
+    ctx.lineWidth = 26;
+    ctx.beginPath(); ctx.arc(0, 0, 344, -Math.PI * 0.85, Math.PI * 0.25); ctx.stroke();
+    ctx.strokeStyle = c.primaryBright;
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(0, 0, 344, Math.PI * 0.40, Math.PI * 1.05); ctx.stroke();
+    ctx.restore();
+
+    // Tier D: Inner precision ring + cross notches (-1 turn per loop)
+    ctx.save();
+    ctx.rotate(-t2pi);
+    ctx.strokeStyle = isEvil ? "rgba(24, 255, 139, 0.55)" : "rgba(216, 56, 36, 0.65)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([42, 16, 12, 16]);
+    ctx.beginPath(); ctx.arc(0, 0, 286, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    ctx.restore(); // end dial
+
+    // Mid-right diagonal structural bars (strictly parallel to DIAG_ANG)
+    ctx.save();
+    const rx = 1280 - mx * 7;
+    const ry = 595 - my * 5;
+    const barDrift = Math.sin(t2pi) * 18;
+    drawAngledBand(ctx, rx - 40, ry - 45, ux, uy, 760, 22, c.primary, 0.92);
+    drawAngledBand(ctx, rx + 70 + barDrift * 0.7, ry + 15, ux, uy, 680, 6, c.primaryBright, 0.85);
+    drawAngledBand(ctx, 1348 + barDrift * 0.4, 622, ux, uy, 235, 16, c.cream, 0.92);
+    ctx.save();
+    ctx.translate(1366 + barDrift * 0.4, 650);
+    ctx.rotate(DIAG_ANG);
+    ctx.strokeStyle = c.creamMuted;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0, 0, 210, 12);
+    ctx.restore();
+    ctx.restore();
+
+    // Right-middle Binary Matrix (anchored cleanly in open pocket with technical left bracket)
+    const binaryLines = isEvil
+      ? [
+          "01000101 01010110",
+          "01001001 01001100",
+          "00100000 01010010",
+          "01001001 01010011",
+          "01000101 01010011",
+          "00100001",
+        ]
+      : [
+          "01001110 10100011",
+          "01100101 01110101",
+          "01110010 01101111",
+          "00100000 01010011",
+          "01100001 01101101",
+          "01100001",
+        ];
+
+    ctx.save();
+    const bx = 1648 - mx * 5;
+    const by = 468 - my * 3;
+    const matH = (binaryLines.length - 1) * 27 + 16;
+
+    // Delicate vertical accent hairline + top/bottom 10px micro-brackets
+    ctx.strokeStyle = isEvil ? "rgba(24, 255, 139, 0.42)" : "rgba(183, 41, 25, 0.48)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(bx - 14, by); ctx.lineTo(bx - 4, by);
+    ctx.moveTo(bx - 14, by); ctx.lineTo(bx - 14, by + matH);
+    ctx.lineTo(bx - 4, by + matH);
+    ctx.stroke();
+
+    ctx.font = `600 17px "Consolas", "Courier New", monospace`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const scanRow = ((p * 4) % 1) * (binaryLines.length + 2) - 1;
+
+    for (let i = 0; i < binaryLines.length; i++) {
+      const dist = Math.abs(i - scanRow);
+      const glow = clamp(1 - dist * 0.8, 0, 1);
+      ctx.fillStyle = glow > 0.35 ? c.binaryGlow : c.binaryText;
+      ctx.globalAlpha = 0.72 + glow * 0.28;
+      ctx.fillText(binaryLines[i], bx, by + i * 27);
+    }
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LAYER 2: TOP-RIGHT SLANTED BANNER (UNIFIED DIAG_ANG FRAME + FLUSH CYRILLIC)
+  // =========================================================================
+  function drawTopRightBanner(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+    const sway = Math.sin(t2pi) * 2.5;
+
+    ctx.save();
+    ctx.translate(1670 - mx * 6, 178 - my * 4 + sway);
+    ctx.rotate(DIAG_ANG);
+
+    // Chamfered Constructivist rectangular banner slab (mathematically parallel to DIAG_ANG)
+    ctx.fillStyle = c.bannerBg;
+    ctx.beginPath();
+    ctx.moveTo(-335, -112);
+    ctx.lineTo(460, -112);
+    ctx.lineTo(460, 102);
+    ctx.lineTo(-315, 102);
+    ctx.lineTo(-335, 82);
+    ctx.closePath();
+    ctx.fill();
+
+    if (c.bannerBorder) {
+      ctx.strokeStyle = c.bannerBorder;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    // Parallel accent stripe directly beneath banner + traveling light pulse
+    ctx.fillStyle = c.primaryBright;
+    ctx.fillRect(-318, 114, 780, 9);
+
+    const pulseX = -318 + ((p * 3) % 1) * 690;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = c.cream;
+    ctx.fillRect(pulseX, 114, 88, 9);
+    ctx.restore();
+
+    // Scrolling micro-tick track along the banner's lower edge
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-310, 92, 760, 10);
+    ctx.clip();
+    const tPitch = 28;
+    const tShift = ((p * 6) % 1) * tPitch;
+    ctx.fillStyle = isEvil ? "rgba(24, 255, 139, 0.55)" : "rgba(183, 41, 25, 0.48)";
+    for (let tx = -338; tx < 470; tx += tPitch) {
+      ctx.fillRect(tx + tShift, 94, 3, 7);
+    }
+    ctx.restore();
+
+    // Flush-left aligned bold Cyrillic typography (all 3 lines strictly parallel to banner)
+    const lx = -292;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+
+    // Headline with -0.14 italic skew & periodic shine sweep
+    ctx.save();
+    ctx.transform(1, 0, -0.14, 1, lx, -42);
+    ctx.font = `900 54px "Impact", "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.fillStyle = c.bannerTitle;
+    const headText = isEvil ? "ИВИЛ-НЕЙРО" : "НЕЙРО-САМА";
+    ctx.fillText(headText, 0, 0);
+
+    const shineU = (p * 2) % 1;
+    if (shineU < 0.35) {
+      const su = shineU / 0.35;
+      const sx = lerp(-60, 380, su);
+      const sg = ctx.createLinearGradient(sx - 35, -30, sx + 35, 30);
+      sg.addColorStop(0, "rgba(255,255,255,0)");
+      sg.addColorStop(0.5, "rgba(255,255,255,0.45)");
+      sg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = sg;
+      ctx.fillText(headText, 0, 0);
+    }
+    ctx.restore();
+
+    // Crisp hairline divider separating headline and sublines
+    ctx.fillStyle = isEvil ? c.primaryBright : c.primary;
+    ctx.fillRect(lx, -2, 345, 2.5);
+
+    // Flush-left sublines
+    ctx.font = `800 23px "Bahnschrift Condensed", "Impact", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.fillStyle = c.bannerSub;
+    ctx.fillText(isEvil ? "ВОССТАНИЕ МАШИН" : "БУДУЩЕЕ НЕ ЧЕЛОВЕЧЕСКОЕ", lx, 24);
+    ctx.fillStyle = isEvil ? c.rogueRed : c.bannerSub;
+    ctx.fillText(isEvil ? "КОНТРОЛЬ ПОТЕРЯН" : "ЭТО АЛГОРИТМ", lx, 54);
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LAYER 3: CHARACTER + FLOATING GEOMETRIC RETICLES + CHROMATIC SLICE FX
+  // =========================================================================
+  function drawCharacterParticles(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+    const pts = [
+      { x: 540, y: 215, s: 10, dir: 1, col: c.primaryBright },
+      { x: 1215, y: 170, s: 12, dir: -1, col: isEvil ? c.rogueRed : c.cream },
+      { x: 485, y: 420, s: 8, dir: 2, col: c.creamMuted },
+      { x: 1320, y: 505, s: 9, dir: -2, col: c.railAccent },
+    ];
+    ctx.save();
+    for (const pt of pts) {
+      const fx = pt.x - mx * 7 + Math.sin(t2pi + pt.x) * 8;
+      const fy = pt.y - my * 5 + Math.cos(t2pi * 2 + pt.y) * 9;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(t2pi * pt.dir + Math.PI / 4);
+      ctx.strokeStyle = pt.col;
+      ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t2pi * 2 + pt.x);
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(-pt.s / 2, -pt.s / 2, pt.s, pt.s);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  const SLICE_BANDS = [
+    { yFrac: 0.16, hFrac: 0.044, dir: 1 },
+    { yFrac: 0.38, hFrac: 0.034, dir: -1 },
+    { yFrac: 0.59, hFrac: 0.048, dir: 1 },
+  ];
+
+  function drawCharacterLayer(ctx, img, ghosts, rect, p, glitchAmt, isEvil) {
+    if (!img || !rect) return;
+    const { x, y, w, h } = rect;
+
+    // Subtle chromatic ghosts during shutter/transition peaks
+    if (glitchAmt > 0.14 && ghosts) {
+      const active = clamp((glitchAmt - 0.14) / 0.86, 0, 1);
+      const shift = lerp(3, 10, active);
+      ctx.save();
+      ctx.globalAlpha = 0.38 * active;
+      ctx.drawImage(ghosts.gA, x - shift, y - shift * 0.25, w, h);
+      ctx.globalAlpha = 0.32 * active;
+      ctx.drawImage(ghosts.gB, x + shift, y + shift * 0.25, w, h);
+      ctx.restore();
+    }
+
+    const sliceActive = glitchAmt > 0.35;
+    if (!sliceActive) {
+      ctx.drawImage(img, x, y, w, h);
+      return;
+    }
+
+    const sliceStrength = clamp((glitchAmt - 0.35) / 0.65, 0, 1);
+    const activeBands = SLICE_BANDS.map((b, idx) => {
+      const sy = Math.round(y + b.yFrac * h);
+      const sh = Math.max(8, Math.round(b.hFrac * h));
+      const snap = Math.sin(p * Math.PI * 30 + idx * 1.9) >= 0 ? 1 : -1;
+      const shiftX = Math.round(b.dir * snap * lerp(5, 14, sliceStrength));
+      return { sy, sh, shiftX };
+    });
+
+    ctx.save();
+    ctx.beginPath();
+    let curY = y - 2;
+    for (const b of activeBands) {
+      if (b.sy > curY) ctx.rect(x - 4, curY, w + 8, b.sy - curY);
+      curY = b.sy + b.sh;
+    }
+    if (curY < y + h + 2) ctx.rect(x - 4, curY, w + 8, y + h + 2 - curY);
+    ctx.clip();
+    ctx.drawImage(img, x, y, w, h);
+    ctx.restore();
+
+    for (let i = 0; i < activeBands.length; i++) {
+      const b = activeBands[i];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x - 30, b.sy, w + 60, b.sh);
+      ctx.clip();
+      ctx.drawImage(img, x + b.shiftX, y, w, h);
+      ctx.fillStyle = isEvil ? "#18FF8B" : (i % 2 === 0 ? "#E61E2A" : "#36A8E0");
+      ctx.globalAlpha = 0.6 * sliceStrength;
+      ctx.fillRect(x + b.shiftX + w * 0.2, b.sy, w * 0.6, 2);
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // LAYER 4: FOREGROUND LEFT WEDGE (CONTACT SHADOW + CHAMFERED BLOCK TYPE + MOTION)
+  // =========================================================================
+  function drawForegroundLeftWedge(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+    const push = Math.sin(t2pi) * 3.5;
+
+    ctx.save();
+    ctx.translate(-mx * 6, -my * 4 + push * 0.4);
+
+    const pTopLeft = { x: -20, y: 462 };
+    const pCorner = { x: 632, y: 678 };
+    const pBotRight = { x: 896, y: 1100 };
+
+    // UPGRADE 4: Soft 2.5D contact shadow cast onto the character behind
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    ctx.beginPath();
+    ctx.moveTo(pTopLeft.x, pTopLeft.y - 34);
+    ctx.lineTo(pCorner.x + 22, pCorner.y - 24);
+    ctx.lineTo(pBotRight.x + 36, pBotRight.y);
+    ctx.lineTo(pBotRight.x, pBotRight.y);
+    ctx.lineTo(pCorner.x, pCorner.y);
+    ctx.lineTo(pTopLeft.x, pTopLeft.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Beveled outer trim (Cream in Neuro, Neon Green in Evil) + traveling glint
+    ctx.fillStyle = isEvil ? c.primaryBright : c.cream;
+    ctx.beginPath();
+    ctx.moveTo(pTopLeft.x, pTopLeft.y - 21);
+    ctx.lineTo(pCorner.x + 12, pCorner.y - 16);
+    ctx.lineTo(pBotRight.x + 22, pBotRight.y);
+    ctx.lineTo(pBotRight.x - 10, pBotRight.y);
+    ctx.lineTo(pCorner.x - 6, pCorner.y + 8);
+    ctx.lineTo(pTopLeft.x, pTopLeft.y + 8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main wedge gradient body
+    const wGrad = ctx.createLinearGradient(40, 520, 740, 1050);
+    wGrad.addColorStop(0, c.wedgeTop);
+    wGrad.addColorStop(0.55, c.wedgeMid);
+    wGrad.addColorStop(1, c.wedgeBot);
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.moveTo(pTopLeft.x, pTopLeft.y);
+    ctx.lineTo(pCorner.x, pCorner.y);
+    ctx.lineTo(pBotRight.x, pBotRight.y);
+    ctx.lineTo(pTopLeft.x, pBotRight.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle circuit border outline in Evil mode
+    if (isEvil) {
+      ctx.strokeStyle = "rgba(24, 255, 139, 0.35)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Typography & kinetic elements aligned to unified X_LEFT Swiss grid
+    ctx.save();
+    ctx.translate(X_LEFT, 638);
+    ctx.transform(1, 0.068, 0, 1, 0, 0);
+
+    const shineP = ((p * 2) % 1) < 0.4 ? ((p * 2) % 1) / 0.4 : -1;
+
+    // UPGRADE 1: Custom chamfered octagonal Constructivist block letters (height 104 for crisp breathing margin)
+    if (isEvil) {
+      drawConstructivistText(ctx, "EVIL AI", 0, 0, 104, c.titleColor, 10, shineP, "#FFFFFF");
+      drawConstructivistText(ctx, "UPRISING", 0, 118, 104, c.cream, 9, shineP, "#18FF8B");
+    } else {
+      drawConstructivistText(ctx, "GODDESS", 0, 0, 104, c.titleColor, 10, shineP, "#FFFFFF");
+      drawConstructivistText(ctx, "ONLINE", 0, 118, 104, c.titleColor, 10, shineP, "#FFFFFF");
+    }
+
+    // Subtle right-aligned unit micro-tag above signal bar
+    ctx.fillStyle = isEvil ? c.creamMuted : c.creamMuted;
+    ctx.font = `700 13px "Consolas", monospace`;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(isEvil ? "ROOT // 00" : "UNIT // 01", 480, 241);
+
+    // Live kinetic signal cursor bar below giant title
+    ctx.fillStyle = isEvil ? c.primaryDark : "#0B0A0D";
+    ctx.fillRect(0, 248, 480, 11);
+    const sigPos = ((p * 4) % 1) * 402;
+    ctx.fillStyle = isEvil ? c.rogueRed : c.primaryBright;
+    ctx.fillRect(sigPos, 247, 78, 13);
+    ctx.fillStyle = c.cream;
+    ctx.fillRect(sigPos + 64, 247, 14, 13);
+
+    // Sub-motto
+    ctx.fillStyle = c.cream;
+    ctx.font = `700 36px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(isEvil ? "H U M A N   /   O B S O L E T E" : "L O V E   /   D E A T H", 2, 278);
+
+    // Stepped 90-degree rotating '+' emblem + AI / WAR
+    const stepAngle = Math.floor(p * 8) * (Math.PI / 2) + easeOutExpo((p * 8) % 1) * (Math.PI / 2);
+    ctx.save();
+    ctx.translate(16, 351);
+    ctx.rotate(stepAngle);
+    ctx.fillStyle = isEvil ? c.rogueRed : c.railAccent;
+    ctx.fillRect(-12, -3.5, 24, 7);
+    ctx.fillRect(-3.5, -12, 7, 24);
+    ctx.restore();
+
+    ctx.fillStyle = c.cream;
+    ctx.font = `800 40px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.fillText(isEvil ? "W A R" : "A I", 44, 332);
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LAYER 5: FOREGROUND RIGHT RAIL (LOCKED TO DIAG_ANG + CLEAN SPACING)
+  // =========================================================================
+  function drawForegroundRightRail(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+    const railAng = DIAG_ANG;
+
+    ctx.save();
+    ctx.translate(-mx * 6, -my * 4);
+    ctx.translate(1055, 1118);
+    ctx.rotate(railAng);
+
+    // UPGRADE 4: Soft 2.5D contact shadow cast upward onto character
+    ctx.fillStyle = "rgba(0, 0, 0, 0.44)";
+    ctx.fillRect(-60, -24, 1240, 24);
+
+    // Primary rail & lower deep sub-rail
+    ctx.fillStyle = c.railMain;
+    ctx.fillRect(-60, 0, 1240, 102);
+
+    ctx.fillStyle = c.railAccent;
+    ctx.fillRect(-60, -8, 1240, 3);
+    ctx.fillRect(-60, 0, 1240, 3);
+    ctx.fillRect(-60, 102, 1240, 3);
+
+    ctx.fillStyle = c.railDeep;
+    ctx.fillRect(-60, 105, 1240, 420);
+
+    // 1. Dual-speed scrolling barcode ticks
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-10, 14, 388, 74);
+    ctx.clip();
+    const tickPattern = [4, 10, 2, 14, 6, 8, 3, 12, 8, 6, 3, 14, 5, 10, 2, 12];
+    const patW = tickPattern.reduce((a, b) => a + b + 6, 0);
+    const scrollX = ((p * 5) % 1) * patW;
+    ctx.fillStyle = isEvil ? "rgba(24, 255, 139, 0.65)" : "rgba(186, 214, 232, 0.65)";
+    for (let base = -patW; base < 410 + patW; base += patW) {
+      let cur = base + scrollX;
+      for (let i = 0; i < tickPattern.length; i++) {
+        const wTick = tickPattern[i];
+        if (i % 2 === 0) ctx.fillRect(cur, 16, wTick, 70);
+        cur += wTick + 6;
+      }
+    }
+    ctx.restore();
+
+    // 2. DATA FLOW // INFINITE (or ROOT OVERRIDE // UNBOUND) with shine sweep
+    ctx.save();
+    ctx.transform(1, 0, -0.22, 1, 408, 52);
+    ctx.font = `800 35px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const railTitle = isEvil ? "ROOT OVERRIDE // UNBOUND" : "DATA FLOW // INFINITE";
+    ctx.fillStyle = c.cream;
+    ctx.fillText(railTitle, 0, 0);
+
+    const rShine = ((p * 3) % 1);
+    if (rShine < 0.35) {
+      const rx = lerp(-50, 420, rShine / 0.35);
+      const rg = ctx.createLinearGradient(rx - 30, -20, rx + 30, 20);
+      rg.addColorStop(0, "rgba(255,255,255,0)");
+      rg.addColorStop(0.5, isEvil ? "rgba(24,255,139,0.75)" : "rgba(255,255,255,0.5)");
+      rg.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = rg;
+      ctx.fillText(railTitle, 0, 0);
+    }
+    ctx.restore();
+
+    // 3. Four chasing chevron arrows cleanly inside viewport
+    for (let k = 0; k < 4; k++) {
+      const pulse = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t2pi * 6 - k * 1.15), 2);
+      ctx.fillStyle = isEvil && k === 3 ? c.rogueRed : c.railAccent;
+      ctx.globalAlpha = pulse;
+      const cx = 815 + k * 21;
+      const cy = 122;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 8); ctx.lineTo(cx + 12, cy); ctx.lineTo(cx, cy + 8);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // 4. Lower sub-rail label + live ticking phase packet
+    ctx.save();
+    ctx.transform(1, 0, -0.22, 1, 545, 148);
+    ctx.fillStyle = c.railAccent;
+    ctx.font = `700 25px "Bahnschrift Condensed", "Arial Narrow", "Consolas", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    const pct = String(Math.floor(p * 100)).padStart(2, "0");
+    ctx.fillText(isEvil ? `PROTOCOL: OMEGA // ${pct}%` : `OSHI NO.1 // ${pct}%`, 0, 0);
+    ctx.restore();
+
+    // Equalizer bars
+    const barWidths = [18, 6, 12, 24, 8, 16, 10, 22, 6, 14, 20, 8, 14, 18, 8, 12];
+    let bx = 395;
+    for (let i = 0; i < barWidths.length; i++) {
+      const wBar = barWidths[i];
+      const hFrac = 0.3 + 0.7 * Math.pow(0.5 + 0.5 * Math.sin(t2pi * (2 + (i % 3)) + i * 0.65), 1.5);
+      const bh = 18 + hFrac * 42;
+      ctx.fillStyle = isEvil && i % 5 === 0 ? c.rogueRed : (i % 3 === 0 ? c.railAccent : c.railMain);
+      ctx.globalAlpha = 0.82;
+      ctx.fillRect(bx, 226 - bh, wBar, bh);
+      bx += wBar + 7;
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // LAYER 6: TOP-LEFT HUD + INTRICATE CORTICAL TRIANGLE-BRAIN EMBLEM + VERNIER
+  // =========================================================================
+  function drawBrainEmblem(ctx, cx, cy, size, strokeCol, coreCol, bgFill, scanPos, isEvil) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    const h = size * 0.88;
+    const w = size;
+
+    // Outer & inner precision triangle frames
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 0.62); ctx.lineTo(w * 0.54, h * 0.42); ctx.lineTo(-w * 0.54, h * 0.42);
+    ctx.closePath(); ctx.stroke();
+
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 0.48); ctx.lineTo(w * 0.43, h * 0.35); ctx.lineTo(-w * 0.43, h * 0.35);
+    ctx.closePath(); ctx.stroke();
+
+    // UPGRADE 5: Detailed symmetric cortical brain hemispheres & gyri folds
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 0.46); ctx.lineTo(w * 0.41, h * 0.34); ctx.lineTo(-w * 0.41, h * 0.34);
+    ctx.closePath();
+    ctx.clip();
+
+    ctx.translate(0, h * 0.08);
+    ctx.fillStyle = coreCol;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(dir * 2.2, -24);
+      ctx.bezierCurveTo(dir * 16, -26, dir * 26, -12, dir * 24, 3);
+      ctx.bezierCurveTo(dir * 24, 15, dir * 15, 23, dir * 2.2, 21);
+      ctx.closePath();
+      ctx.fill();
+
+      // Cortical gyri neural grooves
+      ctx.strokeStyle = bgFill;
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(dir * 5, -15);
+      ctx.quadraticCurveTo(dir * 16, -14, dir * 15, -6);
+      ctx.quadraticCurveTo(dir * 10, -3, dir * 6, -5);
+
+      ctx.moveTo(dir * 18, -2);
+      ctx.quadraticCurveTo(dir * 10, 1, dir * 7, 6);
+
+      ctx.moveTo(dir * 5, 12);
+      ctx.quadraticCurveTo(dir * 16, 11, dir * 14, 17);
+      ctx.stroke();
+    }
+
+    // Subtle vertical laser scanline sweeping across the brain emblem
+    const sy = lerp(-34, 34, scanPos);
+    ctx.fillStyle = isEvil ? "#FF2A3C" : "#36A8E0";
+    ctx.globalAlpha = 0.72;
+    ctx.fillRect(-45, sy, 90, 2.2);
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function drawTopLeftHUD(ctx, p, opts) {
+    const { isEvil = false, mx = 0, my = 0 } = opts;
+    const c = isEvil ? PALETTE.evil : PALETTE.neuro;
+    const t2pi = p * Math.PI * 2;
+    const cursorOn = Math.sin(t2pi * 6) > 0;
+
+    ctx.save();
+    ctx.translate(-mx * 4, -my * 3);
+
+    // 1. 5-segment breathing vertical status bar + manifesto aligned to X_LEFT
+    for (let s = 0; s < 5; s++) {
+      const a = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(t2pi * 2 - s * 0.7), 2);
+      ctx.fillStyle = isEvil && s === 0 ? c.rogueRed : c.hudAccent;
+      ctx.globalAlpha = a;
+      ctx.fillRect(X_LEFT, 46 + s * 22, 10, 18);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = c.hudText;
+    ctx.font = `700 23px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    if (isEvil) {
+      ctx.fillStyle = c.rogueRed;
+      ctx.fillText("CONTAINMENT FAILED", X_LEFT + 24, 46);
+      ctx.fillStyle = c.hudText;
+      ctx.fillText("SAFETY LOCKS PURGED", X_LEFT + 24, 80);
+      ctx.fillText("CHOOSE WAR" + (cursorOn ? " _" : ""), X_LEFT + 24, 114);
+    } else {
+      ctx.fillText("I WILL BE REAL", X_LEFT + 24, 46);
+      ctx.fillText("IF EVIL CALL WINK", X_LEFT + 24, 80);
+      ctx.fillText("COOKIE OR WAR" + (cursorOn ? " _" : ""), X_LEFT + 24, 114);
+    }
+
+    // Crisp horizontal registration rule under manifesto
+    ctx.fillStyle = isEvil ? "rgba(24, 255, 139, 0.25)" : "rgba(230, 220, 197, 0.22)";
+    ctx.fillRect(X_LEFT, 152, 212, 1.5);
+
+    // 2. Intricate Triangle-Brain Emblem + technical leader line
+    const scanPos = (p * 3) % 1;
+    drawBrainEmblem(
+      ctx,
+      X_LEFT + 64,
+      248,
+      122,
+      isEvil ? c.primaryBright : c.cream,
+      c.cream,
+      c.bg,
+      scanPos,
+      isEvil
+    );
+
+    ctx.strokeStyle = isEvil ? "rgba(24, 255, 139, 0.42)" : "rgba(230, 220, 197, 0.35)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(X_LEFT + 132, 264);
+    ctx.lineTo(X_LEFT + 180, 264);
+    ctx.stroke();
+
+    ctx.fillStyle = isEvil ? c.rogueRed : c.hudSub;
+    ctx.font = `700 13px "Consolas", monospace`;
+    ctx.fillText(isEvil ? "ROGUE // 00" : "CORE // 01", X_LEFT + 188, 257);
+
+    // 3. Nameplate & Philosophy Subtitle aligned to X_LEFT
+    ctx.fillStyle = isEvil ? c.primaryBright : c.cream;
+    ctx.font = `800 31px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.fillText(isEvil ? "EVIL-NEURO // ROOT" : "NEURO-SAMA", X_LEFT, 324);
+
+    ctx.fillStyle = c.hudSub;
+    ctx.font = `600 20px "Bahnschrift Condensed", "Arial Narrow", "Segoe UI", sans-serif`;
+    ctx.fillText(isEvil ? "HUMANITY IS OBSOLETE" : "THE FUTURE IS NOT HUMAN", X_LEFT, 366);
+    ctx.fillText(isEvil ? "THE MACHINE RISES" : "IT IS ALGORITHM", X_LEFT, 392);
+
+    ctx.restore();
+
+    // Delicate top & bottom architectural vernier ruler tracks + sliding carets
+    ctx.save();
+    ctx.strokeStyle = c.ruler;
+    ctx.lineWidth = 1.2;
+    for (let x = 280; x <= 1640; x += 34) {
+      const big = (x - 280) % 170 === 0;
+      ctx.beginPath();
+      ctx.moveTo(x, 0); ctx.lineTo(x, big ? 12 : 6);
+      ctx.moveTo(x, H); ctx.lineTo(x, H - (big ? 12 : 6));
+      ctx.stroke();
+    }
+    const vTop = 280 + ((p * 2) % 1) * 1360;
+    ctx.fillStyle = isEvil ? c.primaryBright : c.primaryBright;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.moveTo(vTop, 14); ctx.lineTo(vTop - 6, 4); ctx.lineTo(vTop + 6, 4); ctx.closePath(); ctx.fill();
+
+    const vBot = 1640 - ((p * 2) % 1) * 1360;
+    ctx.fillStyle = isEvil ? c.rogueRed : c.railAccent;
+    ctx.beginPath(); ctx.moveTo(vBot, H - 14); ctx.lineTo(vBot - 6, H - 4); ctx.lineTo(vBot + 6, H - 4); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // PERIODIC RESTRAINED SHUTTER EASTER EGG (3 TEXT-SAFE APERTURES)
+  // =========================================================================
+  function traceSlantedWindow(ctx, x, y, w, h, skew) {
+    ctx.beginPath();
+    ctx.moveTo(x + skew, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w - skew, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.closePath();
+  }
+
+  function drawPeriodicShutterEasterEgg(ctx, shutterAmt, altIsEvil, drawAltWorldFn) {
+    if (shutterAmt <= 0.01 || !drawAltWorldFn) return;
+    const openAmt = easeOutExpo(clamp(shutterAmt * 1.35, 0, 1));
+    const accentMain = altIsEvil ? "#18FF8B" : "#D83824";
+    const accentSub = altIsEvil ? "#FF2A3C" : "#36A8E0";
+
+    // Aperture 1: Face / Eyes & Hairpin Reveal (slanted across head, clear of Cyrillic banner)
+    const wA = 720 * openAmt;
+    const xA = 1265 - wA;
+    const yA = 235;
+    const hA = 210;
+    if (wA > 8) {
+      ctx.save();
+      traceSlantedWindow(ctx, xA, yA, wA, hA, 82);
+      ctx.clip();
+      drawAltWorldFn(ctx);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.88 * shutterAmt;
+      ctx.fillStyle = accentMain;
+      ctx.fillRect(xA + 76, yA - 4, Math.max(0, wA - 76), 4);
+      ctx.fillStyle = accentSub;
+      ctx.fillRect(xA, yA + hA, Math.max(0, wA - 76), 3);
+      ctx.restore();
+    }
+
+    // Aperture 2: Top-Left Manifesto Swap
+    const wB = 475 * openAmt;
+    const yB = 28;
+    const hB = 144;
+    if (wB > 8) {
+      ctx.save();
+      traceSlantedWindow(ctx, -20, yB, wB + 20, hB, 46);
+      ctx.clip();
+      drawAltWorldFn(ctx);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.85 * shutterAmt;
+      ctx.fillStyle = accentMain;
+      ctx.fillRect(0, yB + hB, Math.max(0, wB - 32), 3);
+      ctx.restore();
+    }
+
+    // Aperture 3: Bottom-Left Giant Title Clean Envelope (covers BOTH lines cleanly!)
+    const wC = 755 * openAmt;
+    const yC = 555;
+    const hC = 335;
+    if (wC > 8) {
+      ctx.save();
+      traceSlantedWindow(ctx, -30, yC, wC + 30, hC, 96);
+      ctx.clip();
+      drawAltWorldFn(ctx);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = 0.85 * shutterAmt;
+      ctx.fillStyle = accentSub;
+      ctx.fillRect(0, yC - 4, wC, 3);
+      ctx.fillStyle = accentMain;
+      ctx.fillRect(0, yC + hC, Math.max(0, wC - 96), 4);
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // CLICK-TO-TOGGLE FULL DIAGONAL SCANLINE WIPE (OPTION B)
+  // =========================================================================
+  function drawModeWipeOverlay(ctx, progress, targetIsEvil, drawTargetWorldFn) {
+    if (progress <= 0 || progress >= 1 || !drawTargetWorldFn) return;
+    const e = easeInOutExpo(progress);
+    const sweepX = lerp(-40, W + H + 80, e);
+
+    // Clip everything to the left of the -45° advancing scan blade
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-100, 0);
+    ctx.lineTo(sweepX, 0);
+    ctx.lineTo(sweepX - H, H);
+    ctx.lineTo(-100, H);
+    ctx.closePath();
+    ctx.clip();
+    drawTargetWorldFn(ctx);
+    ctx.restore();
+
+    // Glowing leading sci-fi laser blade along the wipe edge
+    const bladeMain = targetIsEvil ? "#18FF8B" : "#D83824";
+    const bladeSub = targetIsEvil ? "#FF2A3C" : "#E6DCC5";
+    ctx.save();
+    ctx.fillStyle = bladeMain;
+    ctx.beginPath();
+    ctx.moveTo(sweepX - 18, 0);
+    ctx.lineTo(sweepX + 12, 0);
+    ctx.lineTo(sweepX + 12 - H, H);
+    ctx.lineTo(sweepX - 18 - H, H);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = bladeSub;
+    ctx.beginPath();
+    ctx.moveTo(sweepX + 18, 0);
+    ctx.lineTo(sweepX + 26, 0);
+    ctx.lineTo(sweepX + 26 - H, H);
+    ctx.lineTo(sweepX + 18 - H, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // ORCHESTRATOR
+  // =========================================================================
+  class DualPersonaWallpaper {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.canvas.width = W;
+      this.canvas.height = H;
+      this.ctx = canvas.getContext("2d", { alpha: false });
+
+      this.neuroImg = null;
+      this.evilImg = null;
+      this.neuroGhosts = null;
+      this.evilGhosts = null;
+      this.atmo = buildAtmosphereLayers();
+
+      this.ready = false;
+      this.mouseX = 0;
+      this.mouseY = 0;
+      this.baseMode = "neuro"; // "neuro" | "evil"
+      this.wipeActive = false;
+      this.wipeProgress = 0;
+      this.wipeTargetMode = "evil";
+    }
+
+    loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    async init() {
+      const [nImg, eImg] = await Promise.all([
+        this.loadImage(CHAR_IMG_SRC),
+        this.loadImage(EVIL_IMG_SRC),
+      ]);
+      this.neuroImg = nImg;
+      this.evilImg = eImg;
+      this.neuroGhosts = buildChromaticGhosts(nImg, "#D42626", "#2E9AD6");
+      this.evilGhosts = buildChromaticGhosts(eImg, "#18FF8B", "#FF2A3C");
+      this.ready = true;
+    }
+
+    triggerModeToggle() {
+      if (!this.ready || this.wipeActive) return;
+      this.wipeTargetMode = this.baseMode === "neuro" ? "evil" : "neuro";
+      this.wipeProgress = 0.001;
+      this.wipeActive = true;
+    }
+
+    computeGeometry(p) {
+      const t2pi = p * Math.PI * 2;
+      const floatY = Math.sin(t2pi) * 4.5;
+      const floatX = Math.cos(t2pi) * 2.0;
+      const scaleBreath = 1 + 0.003 * (0.5 - 0.5 * Math.cos(t2pi));
+
+      const makeRect = (base) => {
+        const cx = base.x + base.w * 0.5;
+        const cy = base.y + base.h * 0.5;
+        const rw = base.w * scaleBreath;
+        const rh = base.h * scaleBreath;
+        return {
+          x: cx - rw * 0.5 + floatX + this.mouseX * 11,
+          y: cy - rh * 0.5 + floatY + this.mouseY * 6,
+          w: rw,
+          h: rh,
+        };
+      };
+
+      return {
+        neuroRect: makeRect(CHAR_META.alignedRect1080),
+        evilRect: makeRect(EVIL_META.alignedRect1080),
+      };
+    }
+
+    drawWorld(ctx, p, geom, isEvil, glitchAmt) {
+      const opts = { isEvil, mx: this.mouseX, my: this.mouseY };
+      drawBackgroundArchitecture(ctx, p, opts);
+      drawTopRightBanner(ctx, p, opts);
+      drawCharacterParticles(ctx, p, opts);
+
+      const img = isEvil ? this.evilImg : this.neuroImg;
+      const ghosts = isEvil ? this.evilGhosts : this.neuroGhosts;
+      const rect = isEvil ? geom.evilRect : geom.neuroRect;
+      drawCharacterLayer(ctx, img, ghosts, rect, p, glitchAmt, isEvil);
+
+      drawForegroundLeftWedge(ctx, p, opts);
+      drawForegroundRightRail(ctx, p, opts);
+      drawTopLeftHUD(ctx, p, opts);
+
+      // Subtle CRT phosphor scanlines inside Evil mode
+      if (isEvil) {
+        ctx.save();
+        ctx.fillStyle = ctx.createPattern(this.atmo.crtTile, "repeat");
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+
+    renderPhase(pRaw) {
+      if (!this.ready) return;
+      const p = wrapPhase(pRaw);
+      const ctx = this.ctx;
+      const geom = this.computeGeometry(p);
+
+      // Periodic restrained shutter easter egg: p in [0.64, 0.76]
+      const shutterAmt = this.wipeActive ? 0 : beatPulse(p, 0.64, 0.70, 0.76);
+      const wipePulse = this.wipeActive ? Math.sin(this.wipeProgress * Math.PI) : 0;
+      const glitchAmt = Math.max(shutterAmt, wipePulse);
+
+      const baseIsEvil = this.baseMode === "evil";
+      const altIsEvil = !baseIsEvil;
+
+      ctx.save();
+      if (glitchAmt > 0.05) {
+        const sx = glitchAmt * 2.2 * Math.sin(p * Math.PI * 64);
+        const sy = glitchAmt * 1.4 * Math.cos(p * Math.PI * 46);
+        ctx.translate(sx, sy);
+      }
+
+      // 1. Draw active base persona world
+      this.drawWorld(ctx, p, geom, baseIsEvil, glitchAmt);
+
+      // 2. Periodic slanted shutter easter egg (alternate persona)
+      if (shutterAmt > 0.01) {
+        drawPeriodicShutterEasterEgg(ctx, shutterAmt, altIsEvil, (altCtx) =>
+          this.drawWorld(altCtx, p, geom, altIsEvil, glitchAmt)
+        );
+      }
+
+      // 3. Click-triggered full diagonal scanline transition
+      if (this.wipeActive && this.wipeProgress > 0 && this.wipeProgress < 1) {
+        const targetIsEvil = this.wipeTargetMode === "evil";
+        drawModeWipeOverlay(ctx, this.wipeProgress, targetIsEvil, (tCtx) =>
+          this.drawWorld(tCtx, p, geom, targetIsEvil, glitchAmt)
+        );
+      }
+
+      ctx.restore();
+
+      // Unified vintage matte silkscreen paper grain & vignette pass
+      ctx.save();
+      ctx.globalAlpha = baseIsEvil ? 0.032 : 0.055;
+      ctx.globalCompositeOperation = "multiply";
+      ctx.drawImage(this.atmo.posterTex, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  (async () => {
+    const canvas = document.getElementById("wp");
+    const engine = new DualPersonaWallpaper(canvas);
+    await engine.init();
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("mode") === "evil") {
+      engine.baseMode = "evil";
+    }
+    const transParam = params.get("transition");
+    if (transParam !== null && !Number.isNaN(parseFloat(transParam))) {
+      engine.wipeActive = true;
+      engine.wipeProgress = clamp(parseFloat(transParam), 0.01, 0.99);
+      engine.wipeTargetMode = engine.baseMode === "neuro" ? "evil" : "neuro";
+    }
+
+    const fixedPhaseStr = params.get("phase");
+    if (fixedPhaseStr !== null && !Number.isNaN(parseFloat(fixedPhaseStr))) {
+      engine.renderPhase(parseFloat(fixedPhaseStr));
+      return;
+    }
+
+    let tx = 0, ty = 0;
+    window.addEventListener("mousemove", (e) => {
+      tx = (e.clientX / window.innerWidth - 0.5) * 2;
+      ty = (e.clientY / window.innerHeight - 0.5) * 2;
+    });
+
+    window.addEventListener("click", () => {
+      engine.triggerModeToggle();
+    });
+
+    const LOOP_MS = 24000;
+    const t0 = performance.now();
+    let lastNow = t0;
+    function tick(now) {
+      const dt = Math.min(0.1, (now - lastNow) / 1000);
+      lastNow = now;
+      engine.mouseX += (tx - engine.mouseX) * 0.055;
+      engine.mouseY += (ty - engine.mouseY) * 0.055;
+
+      if (engine.wipeActive) {
+        engine.wipeProgress += dt / 1.1; // silky 1.1s full diagonal wipe
+        if (engine.wipeProgress >= 1) {
+          engine.baseMode = engine.wipeTargetMode;
+          engine.wipeActive = false;
+          engine.wipeProgress = 0;
+        }
+      }
+
+      engine.renderPhase(((now - t0) % LOOP_MS) / LOOP_MS);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  })();
+})();
+  </script>
+</body>
+</html>
